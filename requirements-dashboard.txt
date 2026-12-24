@@ -1,0 +1,4 @@
+-r requirements.txt
+streamlit>=1.53,<2
+plotly>=6,<7
+pandas>=2.2,<4

@@ -1,0 +1,9 @@
+FROM apache/airflow:3.4.1-python3.12
+
+USER airflow
+
+COPY requirements.txt /tmp/transit-requirements.txt
+
+RUN python -m venv /home/airflow/transit-venv \
+    && /home/airflow/transit-venv/bin/pip install \
+    --no-cache-dir -r /tmp/transit-requirements.txt

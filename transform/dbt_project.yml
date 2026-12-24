@@ -1,0 +1,14 @@
+name: transitlens
+version: "1.0.0"
+config-version: 2
+profile: transitlens
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+models:
+  transitlens:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

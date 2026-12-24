@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: dim_routes
+    columns:
+      - name: route_key
+        tests:
+          - unique
+          - not_null
+
+  - name: dim_dates
+    columns:
+      - name: date_key
+        tests:
+          - unique
+          - not_null
+
+  - name: fct_delays
+    columns:
+      - name: incident_id
+        tests:
+          - unique
+          - not_null
+      - name: route_key
+        tests:
+          - not_null

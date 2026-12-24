@@ -1,0 +1,25 @@
+services:
+  airflow:
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    user: "${AIRFLOW_UID:-50000}:0"
+    command: standalone
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/transit/dags
+      PGHOST: postgres
+      PGPORT: "5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DBT_ENV_SECRET_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - .:/opt/transit
+      - airflow_data:/opt/airflow
+
+volumes:
+  airflow_data:

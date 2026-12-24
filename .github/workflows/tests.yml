@@ -1,0 +1,79 @@
+name: Pipeline tests
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5433"
+      POSTGRES_PASSWORD: ci-only-password
+      DBT_ENV_SECRET_PASSWORD: ci-only-password
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: transit
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: transit
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U transit -d transit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install pipeline dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Unit tests and syntax checks
+        run: |
+          python -m unittest discover -v
+          python -m py_compile dashboard.py dags/transit_pipeline.py
+      - name: Initialize raw schema
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import psycopg
+          with psycopg.connect(host=os.environ["PGHOST"], port=os.environ["PGPORT"],
+                               user="transit", dbname="transit",
+                               password=os.environ["POSTGRES_PASSWORD"]) as conn:
+              conn.execute(Path("sql/001_raw.sql").read_text())
+          PY
+      - name: Load isolated synthetic snapshots twice
+        run: |
+          python tests/fixtures/generate_ci_snapshots.py
+          python -m transit.load
+          python -m transit.load
+      - name: Build and test dbt warehouse
+        run: dbt build --project-dir transform --profiles-dir transform
+      - name: Verify counts, timestamp parsing and metrics
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+          with psycopg.connect(host=os.environ["PGHOST"], port=os.environ["PGPORT"],
+                               user="transit", dbname="transit",
+                               password=os.environ["POSTGRES_PASSWORD"]) as conn:
+              assert conn.execute("SELECT COUNT(*) FROM raw.ingestion_runs").fetchone()[0] == 3
+              assert conn.execute("SELECT COUNT(*) FROM raw.delay_records").fetchone()[0] == 6
+              actual = conn.execute("""
+                  SELECT mode, COUNT(*), COUNT(incident_date), SUM(delay_minutes),
+                         COUNT(*) FILTER (WHERE is_long_delay)
+                  FROM analytics.fct_delays GROUP BY mode ORDER BY mode
+              """).fetchall()
+              assert actual == [(mode, 2, 2, 25, 1) for mode in ("bus", "streetcar", "subway")], actual
+              print("Verified idempotency, all 3 modes, date parsing and delay metrics.")
+          PY
